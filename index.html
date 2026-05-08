@@ -1,0 +1,590 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>OMOGGLE — Real Face Analysis</title>
+<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Mono:wght@400;500&family=DM+Sans:wght@300;400;500;700&display=swap" rel="stylesheet">
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#0a0a0a;--surface:#111;--surface2:#1a1a1a;--border:#252525;
+  --accent:#ff3333;--gold:#ffd700;--green:#00ff88;--text:#f0f0f0;--muted:#555;
+}
+body{background:var(--bg);color:var(--text);font-family:'DM Sans',sans-serif;min-height:100vh;overflow-x:hidden}
+body::before{content:'';position:fixed;inset:0;background:repeating-linear-gradient(0deg,transparent,transparent 3px,rgba(0,0,0,0.04) 3px,rgba(0,0,0,0.04) 4px);pointer-events:none;z-index:9999}
+
+.header{display:flex;align-items:center;justify-content:space-between;padding:.9rem 2rem;border-bottom:1px solid var(--border);background:var(--surface)}
+.logo{font-family:'Bebas Neue',sans-serif;font-size:2rem;letter-spacing:4px;color:var(--accent)}
+.logo span{color:var(--text)}
+.tagline{font-size:10px;color:var(--muted);letter-spacing:3px;text-transform:uppercase;font-family:'DM Mono',monospace}
+.badge-row{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--muted);font-family:'DM Mono',monospace}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--green);animation:pulse 2s infinite}
+@keyframes pulse{0%,100%{box-shadow:0 0 6px var(--green)}50%{box-shadow:none;opacity:.5}}
+
+.arena{max-width:1100px;margin:0 auto;padding:1.5rem 2rem}
+.arena-title{text-align:center;font-family:'Bebas Neue',sans-serif;font-size:.85rem;letter-spacing:6px;color:var(--muted);text-transform:uppercase;margin-bottom:1.5rem}
+
+.fight-grid{display:grid;grid-template-columns:1fr auto 1fr;gap:1.5rem;align-items:start;margin-bottom:1rem}
+
+.fighter-card{background:var(--surface);border:1px solid var(--border);border-radius:12px;overflow:hidden}
+.fighter-card.you{border-color:var(--accent)}
+
+.fighter-label{font-family:'Bebas Neue',sans-serif;font-size:.8rem;letter-spacing:3px;padding:.5rem 1rem;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between}
+.you .fighter-label{color:var(--accent)}
+.opp .fighter-label{color:var(--muted)}
+
+.video-wrapper{position:relative;aspect-ratio:4/3;background:#000;overflow:hidden}
+#myVideo{width:100%;height:100%;object-fit:cover;transform:scaleX(-1);display:block}
+#landmarkCanvas{position:absolute;inset:0;width:100%;height:100%;transform:scaleX(-1);pointer-events:none}
+
+.scan-overlay{position:absolute;inset:0;pointer-events:none;z-index:5;display:none}
+.scan-overlay.active{display:block}
+.scan-line{position:absolute;left:0;right:0;height:2px;background:linear-gradient(90deg,transparent,var(--green),transparent);box-shadow:0 0 10px var(--green);animation:scan 1.4s ease-in-out infinite}
+@keyframes scan{0%{top:0;opacity:1}90%{top:100%;opacity:1}100%{top:100%;opacity:0}}
+.corner{position:absolute;width:18px;height:18px;border-color:var(--green);border-style:solid}
+.c-tl{top:8px;left:8px;border-width:2px 0 0 2px}
+.c-tr{top:8px;right:8px;border-width:2px 2px 0 0}
+.c-bl{bottom:8px;left:8px;border-width:0 0 2px 2px}
+.c-br{bottom:8px;right:8px;border-width:0 2px 2px 0}
+
+.opp-placeholder{width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#0d0d0d;gap:.75rem}
+.opp-avatar{width:72px;height:72px;border-radius:50%;background:var(--surface2);border:1px solid var(--border);display:flex;align-items:center;justify-content:center;font-size:1.8rem}
+.opp-status-text{font-size:11px;color:var(--muted);font-family:'DM Mono',monospace;letter-spacing:2px}
+
+.mog-stamp{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%) rotate(-12deg) scale(0);font-family:'Bebas Neue',sans-serif;font-size:3rem;letter-spacing:5px;padding:6px 16px;border:3px solid;border-radius:4px;pointer-events:none;z-index:20;transition:transform .35s cubic-bezier(.175,.885,.32,1.275)}
+.mog-stamp.show{transform:translate(-50%,-50%) rotate(-12deg) scale(1)}
+.stamp-win{color:var(--green);border-color:var(--green);background:rgba(0,255,136,.06)}
+.stamp-loss{color:var(--accent);border-color:var(--accent);background:rgba(255,51,51,.06)}
+
+.cam-error{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:.5rem;background:#0d0d0d;padding:1rem;text-align:center}
+.cam-error.show{display:flex}
+.cam-error-icon{font-size:2rem;color:var(--accent)}
+.cam-error-text{font-size:11px;color:var(--muted);font-family:'DM Mono',monospace;line-height:1.6}
+
+.score-box{padding:1rem;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:2px;border-top:1px solid var(--border);min-height:80px}
+.psl-label{font-size:9px;letter-spacing:3px;color:var(--muted);font-family:'DM Mono',monospace;text-transform:uppercase}
+.psl-num{font-family:'Bebas Neue',sans-serif;font-size:3.5rem;line-height:1;color:var(--border);transition:color .6s,text-shadow .6s}
+.psl-num.lit{color:var(--gold);text-shadow:0 0 24px rgba(255,215,0,.45)}
+
+.metrics-panel{display:none;border-top:1px solid var(--border)}
+.metrics-panel.show{display:block}
+.metrics-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:1px;background:var(--border)}
+.metric-cell{background:var(--surface);padding:10px 8px;text-align:center}
+.metric-name{font-size:8px;color:var(--muted);text-transform:uppercase;letter-spacing:1.5px;font-family:'DM Mono',monospace;margin-bottom:4px}
+.metric-val{font-family:'DM Mono',monospace;font-size:1rem;font-weight:500;color:var(--gold)}
+.metric-bar{height:2px;background:var(--border);margin-top:5px;border-radius:1px;overflow:hidden}
+.metric-fill{height:100%;background:var(--gold);width:0%;transition:width 1.2s ease;border-radius:1px}
+
+.vs-col{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1.5rem;padding-top:2rem}
+.vs-word{font-family:'Bebas Neue',sans-serif;font-size:3rem;color:var(--accent);text-shadow:0 0 20px rgba(255,51,51,.5);line-height:1}
+.record-stack{display:flex;flex-direction:column;align-items:center;gap:.5rem}
+.rec-num{font-family:'Bebas Neue',sans-serif;font-size:1.8rem;line-height:1}
+.rec-num.w{color:var(--green)}.rec-num.l{color:var(--accent)}
+.rec-lbl{font-size:8px;letter-spacing:2px;color:var(--muted);font-family:'DM Mono',monospace;text-transform:uppercase}
+
+.result-banner{display:none;text-align:center;padding:1.2rem 2rem;border-radius:10px;margin-bottom:1rem;animation:pop .4s cubic-bezier(.175,.885,.32,1.275)}
+@keyframes pop{from{transform:scale(.8);opacity:0}to{transform:scale(1);opacity:1}}
+.result-banner.win{display:block;background:rgba(0,255,136,.08);border:1px solid var(--green)}
+.result-banner.loss{display:block;background:rgba(255,51,51,.08);border:1px solid var(--accent)}
+.result-word{font-family:'Bebas Neue',sans-serif;font-size:4.5rem;letter-spacing:8px;line-height:1}
+.result-banner.win .result-word{color:var(--green);text-shadow:0 0 30px rgba(0,255,136,.5)}
+.result-banner.loss .result-word{color:var(--accent);text-shadow:0 0 30px rgba(255,51,51,.5)}
+.result-sub{font-size:12px;color:var(--muted);margin-top:4px;font-family:'DM Mono',monospace;letter-spacing:1px}
+
+.status-log{text-align:center;font-family:'DM Mono',monospace;font-size:11px;color:var(--muted);height:18px;letter-spacing:1px;margin:.75rem 0}
+
+.controls{display:flex;justify-content:center;gap:1rem;margin-bottom:1.5rem}
+.btn{font-family:'DM Sans',sans-serif;font-size:12px;font-weight:500;letter-spacing:2px;text-transform:uppercase;padding:11px 26px;border-radius:6px;border:none;cursor:pointer;transition:all .18s}
+.btn:active{transform:scale(.97)}
+.btn-primary{background:var(--accent);color:#fff;box-shadow:0 0 18px rgba(255,51,51,.25)}
+.btn-primary:hover{background:#ff5555;box-shadow:0 0 28px rgba(255,51,51,.45)}
+.btn-primary:disabled{opacity:.35;cursor:not-allowed;box-shadow:none}
+.btn-secondary{background:transparent;color:var(--muted);border:1px solid var(--border)}
+.btn-secondary:hover{border-color:#444;color:var(--text)}
+
+.lb-section{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:1.25rem}
+.lb-title{font-family:'Bebas Neue',sans-serif;font-size:1rem;letter-spacing:4px;color:var(--muted);margin-bottom:1rem}
+.lb-row{display:flex;align-items:center;gap:12px;padding:9px 0;border-bottom:1px solid var(--border);font-size:12px}
+.lb-row:last-child{border-bottom:none}
+.lb-rank{font-family:'DM Mono',monospace;font-size:10px;color:var(--muted);width:22px;text-align:center}
+.lb-rank.g{color:var(--gold)}.lb-rank.s{color:#aaa}.lb-rank.b{color:#cd7f32}
+.lb-name{flex:1;color:var(--text);font-weight:500}
+.lb-wins{font-size:10px;color:var(--muted);font-family:'DM Mono',monospace}
+.lb-score{font-family:'DM Mono',monospace;color:var(--gold);font-size:11px}
+
+.loading-screen{position:fixed;inset:0;background:var(--bg);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1rem;z-index:1000;transition:opacity .5s}
+.loading-screen.gone{opacity:0;pointer-events:none}
+.loading-logo{font-family:'Bebas Neue',sans-serif;font-size:3rem;letter-spacing:6px;color:var(--accent)}
+.loading-bar-wrap{width:280px;height:2px;background:var(--border);border-radius:1px;overflow:hidden}
+.loading-bar{height:100%;background:var(--accent);width:0%;transition:width .4s ease;border-radius:1px}
+.loading-status{font-family:'DM Mono',monospace;font-size:10px;color:var(--muted);letter-spacing:2px;text-align:center}
+
+.real-badge{font-size:9px;font-family:'DM Mono',monospace;letter-spacing:1px;padding:2px 6px;border-radius:3px;background:rgba(0,255,136,.12);color:var(--green);border:1px solid rgba(0,255,136,.3)}
+.bot-badge{font-size:9px;font-family:'DM Mono',monospace;letter-spacing:1px;padding:2px 6px;border-radius:3px;background:rgba(85,85,85,.2);color:var(--muted);border:1px solid var(--border)}
+</style>
+</head>
+<body>
+
+<div class="loading-screen" id="loadingScreen">
+  <div class="loading-logo">OMOGGLE</div>
+  <div class="loading-bar-wrap"><div class="loading-bar" id="loadingBar"></div></div>
+  <div class="loading-status" id="loadingStatus">LOADING FACE DETECTION MODELS...</div>
+</div>
+
+<div class="header">
+  <div>
+    <div class="logo">O<span>MOGGLE</span></div>
+    <div class="tagline">Real face. Real score. No cap.</div>
+  </div>
+  <div class="badge-row">
+    <div class="dot"></div>
+    <span>OFFLINE MODE — YOUR SCORE IS REAL</span>
+  </div>
+</div>
+
+<div class="arena">
+  <div class="arena-title">⚔ Face Evaluation Chamber ⚔</div>
+
+  <div id="resultBanner" class="result-banner">
+    <div class="result-word" id="resultWord">MOGGED</div>
+    <div class="result-sub" id="resultSub"></div>
+  </div>
+
+  <div class="fight-grid">
+
+    <!-- YOU -->
+    <div class="fighter-card you">
+      <div class="fighter-label">
+        <span>YOU</span>
+        <span class="real-badge">REAL AI SCAN</span>
+      </div>
+      <div class="video-wrapper">
+        <video id="myVideo" autoplay muted playsinline></video>
+        <canvas id="landmarkCanvas"></canvas>
+        <div id="camError" class="cam-error">
+          <div class="cam-error-icon">⚠</div>
+          <div class="cam-error-text">CAMERA ACCESS DENIED<br>Allow camera in your browser and reload</div>
+        </div>
+        <div id="scanOverlay" class="scan-overlay">
+          <div class="corner c-tl"></div><div class="corner c-tr"></div>
+          <div class="corner c-bl"></div><div class="corner c-br"></div>
+          <div class="scan-line"></div>
+        </div>
+        <div id="youStamp" class="mog-stamp stamp-loss">MOGGED</div>
+      </div>
+      <div class="score-box">
+        <div class="psl-label">PSL Score</div>
+        <div class="psl-num" id="myScore">—</div>
+      </div>
+      <div class="metrics-panel" id="myMetrics">
+        <div class="metrics-grid">
+          <div class="metric-cell"><div class="metric-name">Symmetry</div><div class="metric-val" id="m-sym">—</div><div class="metric-bar"><div class="metric-fill" id="b-sym"></div></div></div>
+          <div class="metric-cell"><div class="metric-name">Canthal Tilt</div><div class="metric-val" id="m-cant">—</div><div class="metric-bar"><div class="metric-fill" id="b-cant"></div></div></div>
+          <div class="metric-cell"><div class="metric-name">Jaw Ratio</div><div class="metric-val" id="m-jaw">—</div><div class="metric-bar"><div class="metric-fill" id="b-jaw"></div></div></div>
+          <div class="metric-cell"><div class="metric-name">Eye Openness</div><div class="metric-val" id="m-eye">—</div><div class="metric-bar"><div class="metric-fill" id="b-eye"></div></div></div>
+          <div class="metric-cell"><div class="metric-name">Face Thirds</div><div class="metric-val" id="m-thirds">—</div><div class="metric-bar"><div class="metric-fill" id="b-thirds"></div></div></div>
+          <div class="metric-cell"><div class="metric-name">Eye Spacing</div><div class="metric-val" id="m-spacing">—</div><div class="metric-bar"><div class="metric-fill" id="b-spacing"></div></div></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- VS -->
+    <div class="vs-col">
+      <div class="vs-word">VS</div>
+      <div class="record-stack">
+        <div><div class="rec-num w" id="wCount">0</div><div class="rec-lbl">Mogs</div></div>
+        <div><div class="rec-num l" id="lCount">0</div><div class="rec-lbl">Mogged</div></div>
+      </div>
+    </div>
+
+    <!-- OPPONENT -->
+    <div class="fighter-card opp">
+      <div class="fighter-label">
+        <span id="oppNameLabel">OPPONENT</span>
+        <span class="bot-badge">SIMULATED</span>
+      </div>
+      <div class="video-wrapper">
+        <div class="opp-placeholder" id="oppPlaceholder">
+          <div class="opp-avatar" id="oppAvatar">?</div>
+          <div class="opp-status-text" id="oppStatusText">WAITING FOR MATCH</div>
+        </div>
+        <div id="oppScanOverlay" class="scan-overlay">
+          <div class="corner c-tl"></div><div class="corner c-tr"></div>
+          <div class="corner c-bl"></div><div class="corner c-br"></div>
+          <div class="scan-line"></div>
+        </div>
+        <div id="oppStamp" class="mog-stamp stamp-loss">MOGGED</div>
+      </div>
+      <div class="score-box">
+        <div class="psl-label">PSL Score</div>
+        <div class="psl-num" id="oppScore">—</div>
+      </div>
+      <div class="metrics-panel" id="oppMetrics">
+        <div class="metrics-grid">
+          <div class="metric-cell"><div class="metric-name">Symmetry</div><div class="metric-val" id="om-sym">—</div><div class="metric-bar"><div class="metric-fill" id="ob-sym"></div></div></div>
+          <div class="metric-cell"><div class="metric-name">Canthal Tilt</div><div class="metric-val" id="om-cant">—</div><div class="metric-bar"><div class="metric-fill" id="ob-cant"></div></div></div>
+          <div class="metric-cell"><div class="metric-name">Jaw Ratio</div><div class="metric-val" id="om-jaw">—</div><div class="metric-bar"><div class="metric-fill" id="ob-jaw"></div></div></div>
+          <div class="metric-cell"><div class="metric-name">Eye Openness</div><div class="metric-val" id="om-eye">—</div><div class="metric-bar"><div class="metric-fill" id="ob-eye"></div></div></div>
+          <div class="metric-cell"><div class="metric-name">Face Thirds</div><div class="metric-val" id="om-thirds">—</div><div class="metric-bar"><div class="metric-fill" id="ob-thirds"></div></div></div>
+          <div class="metric-cell"><div class="metric-name">Eye Spacing</div><div class="metric-val" id="om-spacing">—</div><div class="metric-bar"><div class="metric-fill" id="ob-spacing"></div></div></div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <div class="status-log" id="statusLog">INITIALIZING...</div>
+  <div class="controls">
+    <button class="btn btn-primary" id="scanBtn" disabled onclick="startScan()">⚡ SCAN FACE</button>
+    <button class="btn btn-secondary" onclick="resetRound()">↺ RESET</button>
+  </div>
+
+  <div class="lb-section">
+    <div class="lb-title">🏆 Global Leaderboard</div>
+    <div id="leaderboard">
+      <div class="lb-row"><div class="lb-rank g">#1</div><div class="lb-name">Clavicular</div><div class="lb-wins">47W · 2L</div><div class="lb-score">9.1</div></div>
+      <div class="lb-row"><div class="lb-rank s">#2</div><div class="lb-name">Agent00</div><div class="lb-wins">38W · 11L</div><div class="lb-score">8.4</div></div>
+      <div class="lb-row"><div class="lb-rank b">#3</div><div class="lb-name">Jynxzi</div><div class="lb-wins">29W · 19L</div><div class="lb-score">7.2</div></div>
+      <div class="lb-row"><div class="lb-rank">#4</div><div class="lb-name">Asmongold</div><div class="lb-wins">21W · 26L</div><div class="lb-score">6.2</div></div>
+      <div class="lb-row"><div class="lb-rank">#5</div><div class="lb-name">xQc</div><div class="lb-wins">8W · 39L</div><div class="lb-score">4.1</div></div>
+      <div class="lb-row" id="yourRow" style="display:none">
+        <div class="lb-rank" id="yourRank">—</div>
+        <div class="lb-name" style="color:var(--accent)">YOU</div>
+        <div class="lb-wins" id="yourRecord">0W · 0L</div>
+        <div class="lb-score" id="yourLbScore">—</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js"></script>
+<script>
+const MODEL_URL = 'https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/weights';
+const oppNames  = ['Stranger_9841','ChadMaxxer','JawGodX','SilentMogger','FaceHunter','BoneStructureLord','HighCheeks99','TiltedCanthal','Quin69','ZonedOut_Mike'];
+const oppEmojis = ['💀','🗿','👁️','😶','🫡','👤','🎭','🤖','👽','🦴'];
+
+let wins = 0, losses = 0, totalScans = 0, rollingAvg = 0;
+let scanning = false, cameraReady = false;
+
+const sleep    = ms => new Promise(r => setTimeout(r, ms));
+const setStatus = t => document.getElementById('statusLog').textContent = t;
+const dist     = (a, b) => Math.sqrt((a.x-b.x)**2 + (a.y-b.y)**2);
+const avg      = arr => arr.reduce((s,v) => s+v, 0) / arr.length;
+const clamp    = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+const r1       = v => Math.round(v * 10) / 10;
+
+// ── Real PSL metric computation from 68-point face landmarks ─────────────────
+// Landmarks: 0-16 jaw, 17-21 R brow, 22-26 L brow, 27-30 nose bridge,
+// 31-35 nose base, 36-41 R eye, 42-47 L eye, 48-67 mouth
+function computeMetrics(landmarks) {
+  const pts = landmarks.positions;
+
+  const faceWidth  = dist(pts[0], pts[16]);   // outer jaw width
+  const cheekWidth = dist(pts[1], pts[15]);    // bizygomatic (wider)
+  const chinY      = pts[8].y;
+  const faceHeight = chinY - pts[27].y;
+
+  // Eye geometry
+  // R eye: 36=outer,37,38,39=inner,40,41  |  L eye: 42=inner,43,44,45=outer,46,47
+  const rEyeW = dist(pts[36], pts[39]);
+  const lEyeW = dist(pts[42], pts[45]);
+  const avgEyeW = (rEyeW + lEyeW) / 2;
+
+  const eyeCenter = (idxs) => ({
+    x: avg(idxs.map(i => pts[i].x)),
+    y: avg(idxs.map(i => pts[i].y))
+  });
+  const rEyeC = eyeCenter([36,37,38,39,40,41]);
+  const lEyeC = eyeCenter([42,43,44,45,46,47]);
+  const midlineX = (rEyeC.x + lEyeC.x) / 2;
+
+  // 1. SYMMETRY — compare mirrored pairs' distances from midline
+  const symPairs = [[0,16],[1,15],[2,14],[3,13],[4,12],[5,11],[6,10],[7,9],
+                    [17,26],[18,25],[19,24],[20,23],[36,45],[39,42],[31,35],[32,34]];
+  const symDiffs = symPairs.map(([l,r]) =>
+    Math.abs(Math.abs(pts[l].x - midlineX) - Math.abs(pts[r].x - midlineX)) / faceWidth
+  );
+  const symmetryScore = clamp(10 - avg(symDiffs) * 60, 1, 10);
+
+  // 2. CANTHAL TILT — outer eye corner higher than inner = hunter eyes = better
+  // In image coords y↓. outer.y < inner.y means outer is physically higher.
+  // R eye: outer=36 inner=39. L eye: outer=45 inner=42.
+  const rTilt = pts[39].y - pts[36].y;  // positive = outer higher (good)
+  const lTilt = pts[42].y - pts[45].y;  // positive = outer higher (good)
+  const tiltNorm = ((rTilt + lTilt) / 2) / faceWidth;
+  const canthalScore = clamp(5 + tiltNorm * 110, 1, 10);
+
+  // 3. JAW RATIO — outer jaw width vs bizygomatic; wider jaw = higher score
+  const jawRatio = faceWidth / Math.max(cheekWidth, 1);
+  const jawScore = clamp((jawRatio - 0.78) / 0.25 * 9 + 1, 1, 10);
+
+  // 4. EYE OPENNESS — vertical eye height / eye width
+  const rEyeH = Math.abs(avg([pts[37].y, pts[38].y]) - avg([pts[40].y, pts[41].y]));
+  const lEyeH = Math.abs(avg([pts[43].y, pts[44].y]) - avg([pts[46].y, pts[47].y]));
+  const eyeRatio = ((rEyeH / rEyeW) + (lEyeH / lEyeW)) / 2;
+  const eyeScore = clamp(eyeRatio * 36, 1, 10);
+
+  // 5. FACIAL THIRDS — neoclassical ideal: brow→eyes = eyes→nose = nose→chin
+  const browY     = avg([pts[21].y, pts[22].y]);
+  const eyeLineY  = avg([rEyeC.y, lEyeC.y]);
+  const noseBaseY = pts[33].y;
+  const t1 = eyeLineY  - browY;
+  const t2 = noseBaseY - eyeLineY;
+  const t3 = chinY     - noseBaseY;
+  const tot = t1 + t2 + t3;
+  const thirdsErr = Math.abs(t1/tot - 1/3) + Math.abs(t2/tot - 1/3) + Math.abs(t3/tot - 1/3);
+  const thirdsScore = clamp(10 - thirdsErr * 22, 1, 10);
+
+  // 6. EYE SPACING — IPD / avg eye width. Neoclassical ideal ≈ 3.0×
+  const ipd = dist(rEyeC, lEyeC);
+  const spacingRatio = ipd / avgEyeW;
+  const spacingScore = clamp(10 - Math.abs(spacingRatio - 2.9) * 3.2, 1, 10);
+
+  // WEIGHTED OVERALL
+  const overall = (
+    symmetryScore * 0.25 +
+    canthalScore  * 0.20 +
+    jawScore      * 0.20 +
+    eyeScore      * 0.15 +
+    thirdsScore   * 0.10 +
+    spacingScore  * 0.10
+  );
+
+  return {
+    overall:  r1(clamp(overall, 1, 10)),
+    symmetry: r1(symmetryScore),
+    canthal:  r1(canthalScore),
+    jaw:      r1(jawScore),
+    eye:      r1(eyeScore),
+    thirds:   r1(thirdsScore),
+    spacing:  r1(spacingScore),
+  };
+}
+
+// ── Draw landmark overlay on canvas ──────────────────────────────────────────
+function drawLandmarks(detection) {
+  const canvas = document.getElementById('landmarkCanvas');
+  const video  = document.getElementById('myVideo');
+  canvas.width  = video.videoWidth;
+  canvas.height = video.videoHeight;
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  if (!detection) return;
+  const pts = detection.landmarks.positions;
+  const sx  = canvas.width  / video.videoWidth;
+  const sy  = canvas.height / video.videoHeight;
+  ctx.fillStyle = 'rgba(0,255,136,0.85)';
+  pts.forEach(pt => {
+    ctx.beginPath();
+    ctx.arc(pt.x * sx, pt.y * sy, 1.5, 0, Math.PI * 2);
+    ctx.fill();
+  });
+  const b = detection.detection.box;
+  ctx.strokeStyle = 'rgba(0,255,136,0.4)';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(b.x * sx, b.y * sy, b.width * sx, b.height * sy);
+}
+
+// ── Model loading ─────────────────────────────────────────────────────────────
+async function loadModels() {
+  const bar = document.getElementById('loadingBar');
+  const lbl = document.getElementById('loadingStatus');
+
+  lbl.textContent = 'LOADING FACE DETECTOR...';
+  bar.style.width = '15%';
+  await faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL);
+
+  lbl.textContent = 'LOADING LANDMARK MODEL...';
+  bar.style.width = '55%';
+  await faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL);
+
+  bar.style.width = '80%';
+  lbl.textContent = 'STARTING CAMERA...';
+  await initCamera();
+
+  bar.style.width = '100%';
+  await sleep(350);
+  document.getElementById('loadingScreen').classList.add('gone');
+}
+
+async function initCamera() {
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 960, facingMode: 'user' } });
+    document.getElementById('myVideo').srcObject = stream;
+    cameraReady = true;
+    document.getElementById('scanBtn').disabled = false;
+    setStatus('CAMERA ONLINE — FACE THE CAMERA AND HIT SCAN');
+  } catch (e) {
+    document.getElementById('camError').classList.add('show');
+    setStatus('CAMERA BLOCKED — ALLOW ACCESS AND RELOAD');
+  }
+}
+
+// ── Detect face & compute real metrics ───────────────────────────────────────
+async function scanMyFace() {
+  const video   = document.getElementById('myVideo');
+  const options = new faceapi.TinyFaceDetectorOptions({ inputSize: 416, scoreThreshold: 0.4 });
+  for (let i = 0; i < 16; i++) {
+    const det = await faceapi.detectSingleFace(video, options).withFaceLandmarks();
+    if (det) {
+      drawLandmarks(det);
+      return computeMetrics(det.landmarks);
+    }
+    await sleep(500);
+  }
+  return null;
+}
+
+// ── Main scan flow ────────────────────────────────────────────────────────────
+async function startScan() {
+  if (scanning) return;
+  scanning = true;
+  document.getElementById('scanBtn').disabled = true;
+
+  // Reset
+  ['myScore','oppScore'].forEach(id => {
+    const el = document.getElementById(id);
+    el.textContent = '—'; el.classList.remove('lit');
+  });
+  document.getElementById('resultBanner').className = 'result-banner';
+  document.getElementById('myMetrics').classList.remove('show');
+  document.getElementById('oppMetrics').classList.remove('show');
+  document.getElementById('youStamp').classList.remove('show');
+  document.getElementById('oppStamp').classList.remove('show');
+  const ctx = document.getElementById('landmarkCanvas').getContext('2d');
+  ctx.clearRect(0, 0, 9999, 9999);
+
+  const oppName  = oppNames[Math.floor(Math.random() * oppNames.length)];
+  const oppEmoji = oppEmojis[Math.floor(Math.random() * oppEmojis.length)];
+
+  // Match
+  setStatus('FINDING OPPONENT...');
+  document.getElementById('oppStatusText').textContent = 'MATCHING...';
+  document.getElementById('oppNameLabel').textContent = 'OPPONENT';
+  await sleep(700);
+  document.getElementById('oppAvatar').textContent = oppEmoji;
+  document.getElementById('oppStatusText').textContent = oppName.toUpperCase();
+  document.getElementById('oppNameLabel').textContent = oppName;
+  await sleep(400);
+
+  // Scan YOU
+  document.getElementById('scanOverlay').classList.add('active');
+  setStatus('ANALYZING YOUR FACE — HOLD STILL...');
+  const myMetrics = await scanMyFace();
+  document.getElementById('scanOverlay').classList.remove('active');
+
+  if (!myMetrics) {
+    setStatus('NO FACE DETECTED — MAKE SURE YOUR FACE IS CLEARLY VISIBLE');
+    document.getElementById('scanBtn').disabled = false;
+    scanning = false;
+    return;
+  }
+
+  const myEl = document.getElementById('myScore');
+  myEl.textContent = myMetrics.overall.toFixed(1);
+  myEl.classList.add('lit');
+  fillMetrics('my', myMetrics);
+  document.getElementById('myMetrics').classList.add('show');
+
+  // Scan opponent (simulated)
+  setStatus('ANALYZING OPPONENT...');
+  document.getElementById('oppScanOverlay').classList.add('active');
+  await sleep(1600);
+  document.getElementById('oppScanOverlay').classList.remove('active');
+
+  const oppBase = parseFloat((Math.random() * 5 + 3).toFixed(1));
+  const jitter  = () => r1(clamp(oppBase + (Math.random() - .5) * 2, 1, 10));
+  const oppM = { overall: oppBase, symmetry: jitter(), canthal: jitter(), jaw: jitter(), eye: jitter(), thirds: jitter(), spacing: jitter() };
+
+  const oppEl = document.getElementById('oppScore');
+  oppEl.textContent = oppM.overall.toFixed(1);
+  oppEl.classList.add('lit');
+  fillMetrics('opp', oppM);
+  document.getElementById('oppMetrics').classList.add('show');
+
+  await sleep(350);
+
+  // Result
+  totalScans++;
+  rollingAvg = ((rollingAvg * (totalScans - 1)) + myMetrics.overall) / totalScans;
+
+  const banner = document.getElementById('resultBanner');
+  const word   = document.getElementById('resultWord');
+  const sub    = document.getElementById('resultSub');
+
+  if (myMetrics.overall > oppM.overall) {
+    wins++;
+    banner.className = 'result-banner win';
+    word.textContent = 'YOU MOGGED';
+    sub.textContent  = `${myMetrics.overall.toFixed(1)} vs ${oppM.overall.toFixed(1)} — ${oppName} has been out-faced`;
+    document.getElementById('oppStamp').classList.add('show');
+    setStatus('VICTORY — YOU HAVE MOGGED YOUR OPPONENT');
+  } else if (oppM.overall > myMetrics.overall) {
+    losses++;
+    banner.className = 'result-banner loss';
+    word.textContent = 'MOGGED';
+    sub.textContent  = `${myMetrics.overall.toFixed(1)} vs ${oppM.overall.toFixed(1)} — ${oppName} out-faced you`;
+    document.getElementById('youStamp').classList.add('show');
+    setStatus('DEFEAT — YOU HAVE BEEN MOGGED');
+  } else {
+    banner.className = 'result-banner win';
+    word.textContent = 'DRAW';
+    sub.textContent  = `${myMetrics.overall.toFixed(1)} vs ${oppM.overall.toFixed(1)} — perfectly matched`;
+    setStatus('DRAW — EQUALLY MATCHED FACES');
+  }
+
+  document.getElementById('wCount').textContent = wins;
+  document.getElementById('lCount').textContent = losses;
+  updateLeaderboard();
+
+  document.getElementById('scanBtn').disabled = false;
+  document.getElementById('scanBtn').textContent = '⚡ SCAN AGAIN';
+  scanning = false;
+}
+
+function fillMetrics(pfx, m) {
+  const pre = pfx === 'my' ? '' : 'o';
+  const map = { sym: m.symmetry, cant: m.canthal, jaw: m.jaw, eye: m.eye, thirds: m.thirds, spacing: m.spacing };
+  Object.entries(map).forEach(([k, v], i) => {
+    document.getElementById(`${pre}m-${k}`).textContent = v.toFixed(1);
+    setTimeout(() => document.getElementById(`${pre}b-${k}`).style.width = (v * 10) + '%', 100 + i * 90);
+  });
+}
+
+function resetRound() {
+  ['myScore','oppScore'].forEach(id => {
+    const el = document.getElementById(id);
+    el.textContent = '—'; el.classList.remove('lit');
+  });
+  document.getElementById('resultBanner').className = 'result-banner';
+  document.getElementById('myMetrics').classList.remove('show');
+  document.getElementById('oppMetrics').classList.remove('show');
+  document.getElementById('youStamp').classList.remove('show');
+  document.getElementById('oppStamp').classList.remove('show');
+  document.getElementById('oppAvatar').textContent = '?';
+  document.getElementById('oppNameLabel').textContent = 'OPPONENT';
+  document.getElementById('oppStatusText').textContent = 'WAITING FOR MATCH';
+  document.getElementById('scanBtn').textContent = '⚡ SCAN FACE';
+  document.getElementById('scanBtn').disabled = !cameraReady;
+  document.getElementById('landmarkCanvas').getContext('2d').clearRect(0,0,9999,9999);
+  setStatus('CAMERA ONLINE — FACE THE CAMERA AND HIT SCAN');
+  scanning = false;
+}
+
+function updateLeaderboard() {
+  document.getElementById('yourRow').style.display = 'flex';
+  document.getElementById('yourRank').textContent   = '#6';
+  document.getElementById('yourRecord').textContent = `${wins}W · ${losses}L`;
+  document.getElementById('yourLbScore').textContent = rollingAvg.toFixed(1);
+}
+
+window.addEventListener('load', () => {
+  loadModels().catch(err => {
+    document.getElementById('loadingStatus').textContent = 'MODEL LOAD FAILED — CHECK CONNECTION';
+    console.error(err);
+  });
+});
+</script>
+</body>
+</html>
