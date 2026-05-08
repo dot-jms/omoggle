@@ -52,7 +52,7 @@ body::before{content:'';position:fixed;inset:0;background:repeating-linear-gradi
 .opp-avatar{width:72px;height:72px;border-radius:50%;background:var(--surface2);border:1px solid var(--border);display:flex;align-items:center;justify-content:center;font-size:1.8rem}
 .opp-status-text{font-size:11px;color:var(--muted);font-family:'DM Mono',monospace;letter-spacing:2px}
 
-.mog-stamp{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%) rotate(-12deg) scale(0);font-family:'Bebas Neue',sans-serif;font-size:3rem;letter-spacing:5px;padding:6px 16px;border:3px solid;border-radius:4px;pointer-events:none;z-index:20;transition:transform .35s cubic-bezier(.175,.885,.32,1.275)}
+.mog-stamp{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%) rotate(-12deg) scale(0);font-family:'Bebas Neue',sans-serif;font-size:3rem;letter-spacing:5px;padding:6px 16px;border:3px solid;border-radius:4px;transition:transform .5s cubic-bezier(.175,.885,.32,1.275)}
 .mog-stamp.show{transform:translate(-50%,-50%) rotate(-12deg) scale(1)}
 .stamp-win{color:var(--green);border-color:var(--green);background:rgba(0,255,136,.06)}
 .stamp-loss{color:var(--accent);border-color:var(--accent);background:rgba(255,51,51,.06)}
@@ -118,7 +118,7 @@ body::before{content:'';position:fixed;inset:0;background:repeating-linear-gradi
 .loading-logo{font-family:'Bebas Neue',sans-serif;font-size:3rem;letter-spacing:6px;color:var(--accent)}
 .loading-bar-wrap{width:280px;height:2px;background:var(--border);border-radius:1px;overflow:hidden}
 .loading-bar{height:100%;background:var(--accent);width:0%;transition:width .4s ease;border-radius:1px}
-.loading-status{font-family:'DM Mono',monospace;font-size:10px;color:var(--muted);letter-spacing:2px;text-align:center}
+.loading-status{font-family:'DM Mono',monospace;font-size:10px;color:var(--muted);letter-spacing:2px;text-align:center;max-width:400px;line-height:1.4}
 
 .real-badge{font-size:9px;font-family:'DM Mono',monospace;letter-spacing:1px;padding:2px 6px;border-radius:3px;background:rgba(0,255,136,.12);color:var(--green);border:1px solid rgba(0,255,136,.3)}
 .bot-badge{font-size:9px;font-family:'DM Mono',monospace;letter-spacing:1px;padding:2px 6px;border-radius:3px;background:rgba(85,85,85,.2);color:var(--muted);border:1px solid var(--border)}
@@ -258,7 +258,7 @@ body::before{content:'';position:fixed;inset:0;background:repeating-linear-gradi
   </div>
 </div>
 
-<script src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js"></script>
+<script async src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js"></script>
 <script>
 const MODEL_URL = 'https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/weights';
 const oppNames  = ['Stranger_9841','ChadMaxxer','JawGodX','SilentMogger','FaceHunter','BoneStructureLord','HighCheeks99','TiltedCanthal','Quin69','ZonedOut_Mike'];
@@ -386,26 +386,59 @@ function drawLandmarks(detection) {
   ctx.strokeRect(b.x * sx, b.y * sy, b.width * sx, b.height * sy);
 }
 
-// ── Model loading ─────────────────────────────────────────────────────────────
+// ── Model loading with retry logic ────────────────────────────────────────────
 async function loadModels() {
   const bar = document.getElementById('loadingBar');
   const lbl = document.getElementById('loadingStatus');
 
-  lbl.textContent = 'LOADING FACE DETECTOR...';
-  bar.style.width = '15%';
-  await faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL);
+  // Wait for face-api to be available
+  let attempts = 0;
+  while (typeof faceapi === 'undefined' && attempts < 20) {
+    await sleep(200);
+    attempts++;
+  }
 
-  lbl.textContent = 'LOADING LANDMARK MODEL...';
-  bar.style.width = '55%';
-  await faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL);
+  if (typeof faceapi === 'undefined') {
+    throw new Error('face-api.js failed to load from CDN');
+  }
 
-  bar.style.width = '80%';
-  lbl.textContent = 'STARTING CAMERA...';
-  await initCamera();
+  const loadWithRetry = async (name, netName, loadFn) => {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        lbl.textContent = `${name}... (attempt ${attempt + 1})`;
+        await loadFn();
+        return true;
+      } catch (e) {
+        if (attempt === 2) {
+          console.error(`Failed to load ${name}:`, e);
+          throw e;
+        }
+        await sleep(1000);
+      }
+    }
+  };
 
-  bar.style.width = '100%';
-  await sleep(350);
-  document.getElementById('loadingScreen').classList.add('gone');
+  try {
+    lbl.textContent = 'LOADING FACE DETECTOR...';
+    bar.style.width = '15%';
+    await loadWithRetry('Face Detector', 'tinyFaceDetector', 
+      () => faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL));
+
+    lbl.textContent = 'LOADING LANDMARK MODEL...';
+    bar.style.width = '55%';
+    await loadWithRetry('Landmark Model', 'faceLandmark68Net',
+      () => faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL));
+
+    bar.style.width = '80%';
+    lbl.textContent = 'STARTING CAMERA...';
+    await initCamera();
+
+    bar.style.width = '100%';
+    await sleep(350);
+    document.getElementById('loadingScreen').classList.add('gone');
+  } catch (err) {
+    throw err;
+  }
 }
 
 async function initCamera() {
@@ -436,7 +469,7 @@ async function scanMyFace() {
   return null;
 }
 
-// ── Main scan flow ────────────────────────────────────────────────────────────
+// ── Main scan flow ───────────────────────────────────────────────────────────
 async function startScan() {
   if (scanning) return;
   scanning = true;
@@ -581,8 +614,8 @@ function updateLeaderboard() {
 
 window.addEventListener('load', () => {
   loadModels().catch(err => {
-    document.getElementById('loadingStatus').textContent = 'MODEL LOAD FAILED — CHECK CONNECTION';
-    console.error(err);
+    document.getElementById('loadingStatus').textContent = 'MODEL LOAD FAILED — CHECK CONNECTION OR REFRESH PAGE';
+    console.error('Model loading error:', err);
   });
 });
 </script>
